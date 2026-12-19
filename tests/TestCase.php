@@ -24,6 +24,8 @@ abstract class TestCase extends BaseTestCase
     Mail::fake();
     // Nenhum teste fala com APIs reais (gateways, Loteria Federal).
     Http::preventStrayRequests();
+    // Views usam @vite; no CI não há build (public/build) nem dev server (public/hot).
+    $this->withoutVite();
   }
 
   protected function seedPlans(): void
