@@ -17,16 +17,26 @@ use Throwable;
 
 /**
  * Agendado a cada minuto: devolve à grade os números de pedidos não pagos.
+ * Com raffleId + force: expira já todos os pedidos pendentes da rifa (usado ao
+ * encerrar as vendas para o sorteio), mantendo a conciliação com o gateway.
  */
 class ReleaseExpiredReservationsJob implements ShouldQueue, ShouldBeUnique
 {
   use Queueable;
 
+  public function __construct(public ?int $raffleId = null, public bool $force = false) {}
+
+  public function uniqueId(): string
+  {
+    return (string) ($this->raffleId ?? 'all');
+  }
+
   public function handle(TicketReservationService $reservations, PaymentGatewayManager $gateways, PaymentConfirmationService $confirmations): void
   {
     Order::query()->withoutGlobalScopes()
       ->where('status', OrderStatus::AwaitingPayment)
-      ->where('expires_at', '<', now())
+      ->when($this->raffleId, fn($q) => $q->where('raffle_id', $this->raffleId))
+      ->when(!$this->force, fn($q) => $q->where('expires_at', '<', now()))
       ->with(['payment', 'raffle'])
       ->chunkById(200, function ($orders) use ($reservations, $gateways, $confirmations) {
         foreach ($orders as $order) {

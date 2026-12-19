@@ -64,6 +64,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/rifas/{raffle}/relatorio.pdf', [Organizer\RaffleExportController::class, 'pdf'])->name('rifas.export.pdf');
     Route::get('/rifas/{raffle}/sorteio', [Organizer\DrawController::class, 'create'])->name('rifas.draw.create');
     Route::post('/rifas/{raffle}/sorteio', [Organizer\DrawController::class, 'store'])->name('rifas.draw.store');
+    Route::post('/rifas/{raffle}/encerrar-vendas', [Organizer\DrawController::class, 'closeSales'])->name('rifas.close-sales');
+    Route::post('/rifas/{raffle}/sortear', [Organizer\DrawController::class, 'random'])->name('rifas.draw.random');
     Route::post('/rifas/{raffle}/entrega', [Organizer\DrawController::class, 'delivery'])->name('rifas.delivery');
 
     Route::get('/pedidos/dados', [Organizer\OrderController::class, 'data'])->name('pedidos.data');

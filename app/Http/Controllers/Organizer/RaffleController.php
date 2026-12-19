@@ -107,8 +107,27 @@ class RaffleController extends Controller
       'revenue' => (int) ($orders[OrderStatus::Paid->value]->amount ?? 0),
       'fee' => $raffle->tenant->feePercent(),
       'issues' => $raffle->isEditable() ? $review->submissionIssues($raffle) : [],
+      'reel' => $this->drawReel($raffle),
       'logs' => AuditLog::query()->with('user')->where('subject_type', 'Raffle')->where('subject_id', $raffle->id)->latest('id')->limit(50)->get(),
     ]);
+  }
+
+  /**
+   * Amostra de números pagos (número + comprador) que gira na animação da aba "Sortear".
+   * Só ilustra: o ganhador é definido no servidor (DrawService).
+   *
+   * @return list<array{n: string, name: string}>
+   */
+  protected function drawReel(Raffle $raffle): array
+  {
+    if (!in_array($raffle->status, [RaffleStatus::SalesClosed, RaffleStatus::Drawn, RaffleStatus::Completed], true)) {
+      return [];
+    }
+
+    return $raffle->tickets()->with('order.customer:id,name')
+      ->where('status', TicketStatus::Paid)->inRandomOrder()->limit(150)->get()
+      ->map(fn($t) => ['n' => $raffle->formatNumber($t->number), 'name' => (string) $t->order?->customer?->name])
+      ->all();
   }
 
   public function edit(Raffle $raffle)
@@ -202,7 +221,7 @@ class RaffleController extends Controller
   {
     return [
       'raffle' => $raffle,
-      'drawMethods' => DrawMethod::cases(),
+      'drawMethods' => DrawMethod::selectable(),
       'unsoldRules' => UnsoldRule::cases(),
       'maxNumbers' => min(config('saas.max_numbers'), $this->context->get()?->plan?->limit('max_numbers') ?? PHP_INT_MAX),
     ];

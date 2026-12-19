@@ -35,7 +35,7 @@ class DrawService
   ) {}
 
   /**
-   * @param  array{concurso?: string, premio?: string, evidence_url?: string, number?: int, notes?: string}  $input
+   * @param  array{concurso?: string, premio?: string, evidence_url?: string, number?: int, notes?: string, method?: DrawMethod}  $input
    */
   public function execute(Raffle $raffle, array $input): Draw
   {
@@ -46,20 +46,29 @@ class DrawService
       throw new DrawException('Ainda há pedidos aguardando pagamento. Aguarde a expiração das reservas.');
     }
 
-    [$computed, $raw, $sourceRef, $seed] = match ($raffle->draw_method) {
+    $method = $input['method'] ?? $raffle->draw_method;
+
+    [$computed, $raw, $sourceRef, $seed] = match ($method) {
       DrawMethod::Federal => $this->federalNumber($raffle, $input),
       DrawMethod::CommitReveal => $this->commitRevealNumber($raffle, $input),
       DrawMethod::Manual => $this->manualNumber($raffle, $input),
+      DrawMethod::Random => $this->randomNumber($raffle),
     };
 
     [$outcome, $ticket, $raw['regra_aplicada']] = $this->applyUnsoldRule($raffle, $computed);
 
-    $draw = DB::transaction(function () use ($raffle, $computed, $raw, $sourceRef, $seed, $outcome, $ticket) {
+    $draw = DB::transaction(function () use ($raffle, $computed, $raw, $sourceRef, $seed, $outcome, $ticket, $input) {
+      // Trava a rifa: dois cliques simultâneos não geram dois sorteios.
+      $locked = Raffle::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($raffle->id);
+      if ($locked->status !== RaffleStatus::SalesClosed) {
+        throw new DrawException('O sorteio desta rifa já foi realizado.');
+      }
+
       $prev = Draw::query()->latest('id')->lockForUpdate()->first();
 
       $draw = new Draw([
         'raffle_id' => $raffle->id,
-        'method' => $raffle->draw_method,
+        'method' => $input['method'] ?? $raffle->draw_method,
         'source_ref' => $sourceRef,
         'raw_data' => $raw,
         'seed_revealed' => $seed,
@@ -118,6 +127,7 @@ class DrawService
         ? self::modulo(self::seedBase($draw->seed_revealed, $raw['dado_publico']), $raffle->total_numbers) + $raffle->number_start
         : null,
       DrawMethod::Manual => (int) $raw['numero_informado'],
+      DrawMethod::Random => (int) $raw['numero_sorteado'],
     };
   }
 
@@ -180,6 +190,34 @@ class DrawService
       $number,
       ['numero_informado' => $number, 'evidencia' => $input['evidence_url'], 'observacoes' => $input['notes'] ?? null],
       'Sorteio manual — ' . $input['evidence_url'],
+      null,
+    ];
+  }
+
+  /**
+   * Sorteio ao vivo pelo painel: índice uniforme (CSPRNG) sobre a lista dos
+   * números pagos em ordem crescente. Só participam números vendidos.
+   */
+  protected function randomNumber(Raffle $raffle): array
+  {
+    $paid = Ticket::query()->where('raffle_id', $raffle->id)->where('status', TicketStatus::Paid);
+    $total = (clone $paid)->count();
+    if ($total === 0) {
+      throw new DrawException('Nenhum número vendido nesta rifa.');
+    }
+
+    $index = random_int(0, $total - 1);
+    $number = (int) (clone $paid)->orderBy('number')->skip($index)->value('number');
+
+    return [
+      $number,
+      [
+        'numeros_pagos' => $total,
+        'indice' => $index,
+        'numero_sorteado' => $number,
+        'formula' => "random_int(0, " . ($total - 1) . ") = {$index} → {$index}º número pago (ordem crescente)",
+      ],
+      "Sorteio aleatório ao vivo entre os {$total} números vendidos",
       null,
     ];
   }

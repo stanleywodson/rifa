@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Organizer;
 
 use App\Domain\Draws\DrawService;
+use App\Domain\Orders\Jobs\ReleaseExpiredReservationsJob;
+use App\Domain\Raffles\Enums\DrawMethod;
 use App\Domain\Raffles\Enums\RaffleStatus;
 use App\Domain\Raffles\Models\Raffle;
 use App\Domain\Raffles\RaffleStateMachine;
@@ -43,6 +45,42 @@ class DrawController extends Controller
 
     return redirect()->route('painel.rifas.show', [$raffle, 'aba' => 'sorteio'])
       ->with($draw->outcome->value === 'winner' ? 'success' : 'warning', $draw->outcome->label() . ' — ' . ($draw->raw_data['regra_aplicada'] ?? ''));
+  }
+
+  /**
+   * Aba "Sortear": o dono sinaliza que vai sortear → vendas encerradas na hora.
+   * Pedidos aguardando Pix são expirados e seus números voltam à grade
+   * (pagamentos que chegarem depois são estornados automaticamente).
+   */
+  public function closeSales(Raffle $raffle, RaffleStateMachine $states)
+  {
+    $this->authorize('closeSales', $raffle);
+
+    $states->transition($raffle, RaffleStatus::SalesClosed, ['sales_closed_at' => now()], 'Vendas encerradas pelo organizador para o sorteio');
+    ReleaseExpiredReservationsJob::dispatchSync($raffle->id, true);
+
+    return redirect()->route('painel.rifas.show', [$raffle, 'aba' => 'sortear'])
+      ->with('success', 'Vendas encerradas. Tudo pronto para o sorteio!');
+  }
+
+  /**
+   * Sorteio ao vivo (JSON para a animação): um único ganhador entre os números pagos.
+   */
+  public function random(Raffle $raffle, DrawService $draws)
+  {
+    $this->authorize('draw', $raffle);
+
+    // Rifa encerrada pelo prazo pode ainda ter Pix pendente: só números pagos participam.
+    ReleaseExpiredReservationsJob::dispatchSync($raffle->id, true);
+
+    $draw = $draws->execute($raffle, ['method' => DrawMethod::Random])->load('customer');
+
+    return response()->json([
+      'number' => $raffle->formatNumber($draw->drawn_number),
+      'winner' => $draw->customer?->name,
+      'hash' => $draw->hash,
+      'message' => $draw->raw_data['regra_aplicada'] ?? '',
+    ]);
   }
 
   /**

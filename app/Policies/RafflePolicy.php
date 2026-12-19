@@ -45,6 +45,12 @@ class RafflePolicy
       && in_array($raffle->status, [RaffleStatus::Draft, RaffleStatus::ChangesRequested, RaffleStatus::Published, RaffleStatus::SalesClosed], true);
   }
 
+  /** Dono encerra as vendas manualmente para realizar o sorteio. */
+  public function closeSales(User $user, Raffle $raffle): bool
+  {
+    return $user->isOwnerOf($raffle->tenant) && $raffle->status === RaffleStatus::Published;
+  }
+
   public function draw(User $user, Raffle $raffle): bool
   {
     return $user->isOwnerOf($raffle->tenant) && $raffle->status === RaffleStatus::SalesClosed;

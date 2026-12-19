@@ -39,7 +39,7 @@ class RaffleRequest extends FormRequest
       'min_numbers_per_order' => ['required', 'integer', 'min:1', 'max:' . config('saas.max_numbers_per_order')],
       'sales_end_at' => ['required', 'date', 'after:now'],
       'draw_at' => ['required', 'date', 'after_or_equal:sales_end_at'],
-      'draw_method' => ['required', Rule::enum(DrawMethod::class)],
+      'draw_method' => ['required', Rule::in(array_column(DrawMethod::selectable(), 'value'))],
       'unsold_rule' => ['required', Rule::enum(UnsoldRule::class)],
       'regulation' => ['required', 'string', 'min:50', 'max:50000'],
       'authorization_number' => ['nullable', 'string', 'max:80'],
